@@ -1,6 +1,12 @@
+// pgRadioWatch
+// (C) PG Service 2026
+//
+// Licensed under the MIT License; see LICENSE in the project repository.
+
 import AppKit
 import Foundation
 
+// Runtime options selected from command-line arguments.
 struct Configuration: Sendable {
     var wifi = true
     var bluetooth = true
@@ -40,13 +46,20 @@ enum CommandError: Error, CustomStringConvertible {
     }
 }
 
-enum Action { case run; case on; case off; case status }
+enum Action {
+    // Action determines whether the program watches events or performs one operation.
+    case run
+    case on
+    case off
+    case status
+}
 
 struct Arguments {
     var configuration = Configuration()
     var action: Action = .run
 
     mutating func parse(_ arguments: [String]) throws {
+        // Scan arguments one at a time so options and option values stay paired.
         var index = 0
         while index < arguments.count {
             let argument = arguments[index]
@@ -81,12 +94,14 @@ final class RadioController: @unchecked Sendable {
     init(configuration: Configuration) { self.configuration = configuration }
 
     func blueutilPath() -> String? {
+        // Search common Apple Silicon, Intel, and system locations for blueutil.
         let candidates = ["/opt/homebrew/bin/blueutil", "/usr/local/bin/blueutil", "/usr/bin/blueutil"]
         return candidates.first { FileManager.default.isExecutableFile(atPath: $0) }
     }
 
     @discardableResult
     func run(_ executable: String, _ arguments: [String]) -> Bool {
+        // Process.run synchronizes the external command with this invocation.
         let process = Process()
         process.executableURL = URL(fileURLWithPath: executable)
         process.arguments = arguments
@@ -101,6 +116,7 @@ final class RadioController: @unchecked Sendable {
     }
 
     func set(on: Bool) {
+        // Apply only the radios enabled in Configuration.
         if configuration.wifi {
             let ok = run("/usr/sbin/networksetup", ["-setairportpower", configuration.wifiDevice, on ? "on" : "off"])
             print("Wi-Fi \(on ? "on" : "off"): \(ok ? "ok" : "failed")")
@@ -117,6 +133,7 @@ final class RadioController: @unchecked Sendable {
     }
 
     func printStatus() {
+        // Report effective settings and tool availability without changing radios.
         print("Wi-Fi control: \(configuration.wifi ? "enabled" : "disabled")")
         print("Wi-Fi device: \(configuration.wifiDevice)")
         print("Bluetooth control: \(configuration.bluetooth ? "enabled" : "disabled")")
@@ -134,6 +151,7 @@ final class RadioWatch {
     }
 
     func start() {
+        // macOS posts these notifications on its main run loop.
         let workspaceCenter = NSWorkspace.shared.notificationCenter
         workspaceCenter.addObserver(forName: NSWorkspace.screensDidSleepNotification, object: nil, queue: .main) { [controller] _ in controller.set(on: false) }
         workspaceCenter.addObserver(forName: NSWorkspace.screensDidWakeNotification, object: nil, queue: .main) { [controller] _ in controller.set(on: true) }
@@ -141,6 +159,7 @@ final class RadioWatch {
         workspaceCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [controller] _ in controller.set(on: true) }
 
         if configuration.screensaver {
+            // Screen saver events use DistributedNotificationCenter rather than NSWorkspace.
             let center = DistributedNotificationCenter.default()
             center.addObserver(forName: Notification.Name("com.apple.screensaver.didstart"), object: nil, queue: .main) { [controller] _ in controller.set(on: false) }
             center.addObserver(forName: Notification.Name("com.apple.screensaver.didstop"), object: nil, queue: .main) { [controller] _ in controller.set(on: true) }
@@ -148,6 +167,7 @@ final class RadioWatch {
 
         print("pgRadioWatch is monitoring; press Control-C to stop.")
         controller.printStatus()
+        // Keeping the main run loop alive receives notifications until interrupted.
         RunLoop.main.run()
     }
 }
@@ -155,6 +175,7 @@ final class RadioWatch {
 @main
 struct pgRadioWatch {
     static func main() {
+        // Parse once so every one-shot and monitor mode uses the same configuration.
         var arguments = Arguments()
         do { try arguments.parse(Array(CommandLine.arguments.dropFirst())) }
         catch {
@@ -164,6 +185,7 @@ struct pgRadioWatch {
         }
 
         let controller = RadioController(configuration: arguments.configuration)
+        // Dispatch to the requested one-shot operation or start long-running monitoring.
         switch arguments.action {
         case .on: controller.set(on: true)
         case .off: controller.set(on: false)
