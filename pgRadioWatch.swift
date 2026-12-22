@@ -1,5 +1,5 @@
 // pgRadioWatch
-// (C) PG Service 2026
+// Original Content (C) PG Service 2026 certain other content: Copilot (edited by PG Service)
 //
 // Licensed under the MIT License; see LICENSE in the project repository.
 // Permission is hereby granted, free of charge, to any person obtaining a copy

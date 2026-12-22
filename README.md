@@ -65,4 +65,4 @@ swift test
 
 ## Privacy and safety
 
-This project only invokes local `networksetup` and optional `blueutil`; it sends no radio or system data anywhere. Turning Wi-Fi off can disconnect SSH, remote sessions, and network-dependent services.
+pgRadioWatch Original Content (C) PG Service 2026 certain other content: Copilot (edited by PG Service). This project only invokes local `networksetup` and optional `blueutil`; it sends no radio or system data anywhere. All events are handled locally. **USE WITH CAUTION**: Turning Wi-Fi off can disconnect SSH, remote sessions, and network-dependent services.
