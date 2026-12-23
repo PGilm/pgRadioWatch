@@ -10,7 +10,7 @@ import AppKit
 import Foundation
 
 // Runtime options selected from command-line arguments.
-struct Configuration: Sendable {
+struct Configuration: Codable, Sendable {
     var wifi = true
     var bluetooth = true
     var wifiDevice = "en0"
@@ -24,6 +24,37 @@ struct Configuration: Sendable {
     var displayWake = true
     var screensaverStart = true
     var screensaverStop = true
+
+    private static var settingsURL: URL? {
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)
+            .first?
+            .appendingPathComponent("pgRadioWatch", isDirectory: true)
+            .appendingPathComponent("settings.json")
+    }
+
+    static func loadSaved() -> Configuration {
+        guard let settingsURL,
+              let data = try? Data(contentsOf: settingsURL),
+              let configuration = try? JSONDecoder().decode(Configuration.self, from: data)
+        else {
+            return Configuration()
+        }
+        return configuration
+    }
+
+    func save() {
+        guard let settingsURL = Self.settingsURL else { return }
+        do {
+            try FileManager.default.createDirectory(
+                at: settingsURL.deletingLastPathComponent(),
+                withIntermediateDirectories: true
+            )
+            let data = try JSONEncoder().encode(self)
+            try data.write(to: settingsURL, options: .atomic)
+        } catch {
+            print("Could not save settings: \(error.localizedDescription)")
+        }
+    }
 
     static func usage() -> String {
         """
@@ -76,8 +107,12 @@ enum Action {
 }
 
 struct Arguments {
-    var configuration = Configuration()
+    var configuration: Configuration
     var action: Action = .run
+
+    init(configuration: Configuration = Configuration()) {
+        self.configuration = configuration
+    }
 
     mutating func parse(_ arguments: [String]) throws {
         // Scan arguments one at a time so options and option values stay paired.
@@ -133,7 +168,7 @@ struct Arguments {
 }
 
 final class RadioController: @unchecked Sendable {
-    let configuration: Configuration
+    var configuration: Configuration
 
     init(configuration: Configuration) {
         self.configuration = configuration
@@ -202,8 +237,9 @@ final class RadioController: @unchecked Sendable {
 
 final class RadioWatch {
     let controller: RadioController
-    let configuration: Configuration
-    private var observers: [NSObjectProtocol] = []
+    private(set) var configuration: Configuration
+    private var observers: [(NotificationCenter, NSObjectProtocol)] = []
+    private(set) var isPaused = true
 
     init(configuration: Configuration) {
         self.configuration = configuration
@@ -211,68 +247,287 @@ final class RadioWatch {
     }
 
     func start() {
+        resume()
+        print("pgRadioWatch is monitoring; use its menu bar icon to control it.")
+        controller.printStatus()
+    }
+
+    func pause() {
+        guard !isPaused else { return }
+        isPaused = true
+        removeObservers()
+    }
+
+    func resume() {
+        guard isPaused else { return }
+        isPaused = false
+        refreshObservers()
+    }
+
+    func restart() {
+        pause()
+        resume()
+    }
+
+    func set(_ setting: RuntimeSetting, enabled: Bool) {
+        switch setting {
+        case .wifi: configuration.wifi = enabled
+        case .bluetooth: configuration.bluetooth = enabled
+        case .wifiOff: configuration.wifiOff = enabled
+        case .wifiOn: configuration.wifiOn = enabled
+        case .bluetoothOff: configuration.bluetoothOff = enabled
+        case .bluetoothOn: configuration.bluetoothOn = enabled
+        case .systemSleep: configuration.systemSleep = enabled
+        case .systemWake: configuration.systemWake = enabled
+        case .displaySleep: configuration.displaySleep = enabled
+        case .displayWake: configuration.displayWake = enabled
+        case .screensaverStart: configuration.screensaverStart = enabled
+        case .screensaverStop: configuration.screensaverStop = enabled
+        }
+        configuration.save()
+        controller.configuration = configuration
+        refreshObservers()
+    }
+
+    func setWiFiDevice(_ device: String) {
+        configuration.wifiDevice = device
+        configuration.save()
+        controller.configuration = configuration
+    }
+
+    func setRadios(on: Bool) {
+        controller.set(on: on)
+    }
+
+    private func refreshObservers() {
+        removeObservers()
+        guard !isPaused else { return }
+
         // macOS posts these notifications on its main run loop.
         let workspaceCenter = NSWorkspace.shared.notificationCenter
         if configuration.displaySleep {
-            observers.append(workspaceCenter.addObserver(
+            observers.append((workspaceCenter, workspaceCenter.addObserver(
                 forName: NSWorkspace.screensDidSleepNotification,
                 object: nil,
                 queue: .main
-            ) { [controller] _ in controller.set(on: false, automatic: true) })
+            ) { [controller] _ in controller.set(on: false, automatic: true) }))
         }
         if configuration.displayWake {
-            observers.append(workspaceCenter.addObserver(
+            observers.append((workspaceCenter, workspaceCenter.addObserver(
                 forName: NSWorkspace.screensDidWakeNotification,
                 object: nil,
                 queue: .main
-            ) { [controller] _ in controller.set(on: true, automatic: true) })
+            ) { [controller] _ in controller.set(on: true, automatic: true) }))
         }
         if configuration.systemSleep {
-            observers.append(workspaceCenter.addObserver(
+            observers.append((workspaceCenter, workspaceCenter.addObserver(
                 forName: NSWorkspace.willSleepNotification,
                 object: nil,
                 queue: .main
-            ) { [controller] _ in controller.set(on: false, automatic: true) })
+            ) { [controller] _ in controller.set(on: false, automatic: true) }))
         }
         if configuration.systemWake {
-            observers.append(workspaceCenter.addObserver(
+            observers.append((workspaceCenter, workspaceCenter.addObserver(
                 forName: NSWorkspace.didWakeNotification,
                 object: nil,
                 queue: .main
-            ) { [controller] _ in controller.set(on: true, automatic: true) })
+            ) { [controller] _ in controller.set(on: true, automatic: true) }))
         }
 
         if configuration.screensaverStart || configuration.screensaverStop {
             // Screen saver events use DistributedNotificationCenter rather than NSWorkspace.
             let center = DistributedNotificationCenter.default()
             if configuration.screensaverStart {
-                observers.append(center.addObserver(
+                observers.append((center, center.addObserver(
                     forName: Notification.Name("com.apple.screensaver.didstart"),
                     object: nil,
                     queue: .main
-                ) { [controller] _ in controller.set(on: false, automatic: true) })
+                ) { [controller] _ in controller.set(on: false, automatic: true) }))
             }
             if configuration.screensaverStop {
-                observers.append(center.addObserver(
+                observers.append((center, center.addObserver(
                     forName: Notification.Name("com.apple.screensaver.didstop"),
                     object: nil,
                     queue: .main
-                ) { [controller] _ in controller.set(on: true, automatic: true) })
+                ) { [controller] _ in controller.set(on: true, automatic: true) }))
             }
         }
 
-        print("pgRadioWatch is monitoring; press Control-C to stop.")
-        controller.printStatus()
-        // Keeping the main run loop alive receives notifications until interrupted.
-        RunLoop.main.run()
+    }
+
+    private func removeObservers() {
+        for (center, observer) in observers {
+            center.removeObserver(observer)
+        }
+        observers.removeAll()
+    }
+}
+
+enum RuntimeSetting: String {
+    case wifi
+    case bluetooth
+    case wifiOff
+    case wifiOn
+    case bluetoothOff
+    case bluetoothOn
+    case systemSleep
+    case systemWake
+    case displaySleep
+    case displayWake
+    case screensaverStart
+    case screensaverStop
+}
+
+@MainActor
+final class StatusMenuController: NSObject {
+    private let watch: RadioWatch
+    private let statusItem: NSStatusItem
+
+    init(watch: RadioWatch) {
+        self.watch = watch
+        self.statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        super.init()
+
+        if let button = statusItem.button {
+            button.image = NSImage(
+                systemSymbolName: "antenna.radiowaves.left.and.right",
+                accessibilityDescription: "Radio Watch"
+            )
+            button.toolTip = "Radio Watch"
+            if button.image == nil { button.title = "Radio" }
+        }
+        rebuildMenu()
+    }
+
+    private func rebuildMenu() {
+        let menu = NSMenu()
+        let state = NSMenuItem(
+            title: watch.isPaused ? "Monitoring paused" : "Monitoring active",
+            action: nil,
+            keyEquivalent: ""
+        )
+        state.isEnabled = false
+        menu.addItem(state)
+
+        let pauseTitle = watch.isPaused ? "Resume Monitoring" : "Pause Monitoring"
+        menu.addItem(item(pauseTitle, action: #selector(toggleMonitoring)))
+        menu.addItem(item("Restart Monitoring", action: #selector(restartMonitoring)))
+        menu.addItem(.separator())
+
+        menu.addItem(submenu("Wi-Fi", settings: [
+            ("Manage Wi-Fi", .wifi, watch.configuration.wifi),
+            ("Turn off on events", .wifiOff, watch.configuration.wifiOff),
+            ("Turn on on events", .wifiOn, watch.configuration.wifiOn)
+        ]))
+        let deviceMenu = NSMenuItem(title: "Wi-Fi interface: \(watch.configuration.wifiDevice)…", action: #selector(changeWiFiDevice), keyEquivalent: "")
+        deviceMenu.target = self
+        menu.addItem(deviceMenu)
+
+        menu.addItem(submenu("Bluetooth", settings: [
+            ("Manage Bluetooth", .bluetooth, watch.configuration.bluetooth),
+            ("Turn off on events", .bluetoothOff, watch.configuration.bluetoothOff),
+            ("Turn on on events", .bluetoothOn, watch.configuration.bluetoothOn)
+        ]))
+        menu.addItem(submenu("Events", settings: [
+            ("System sleep", .systemSleep, watch.configuration.systemSleep),
+            ("System wake", .systemWake, watch.configuration.systemWake),
+            ("Display sleep", .displaySleep, watch.configuration.displaySleep),
+            ("Display wake", .displayWake, watch.configuration.displayWake),
+            ("Screen saver start", .screensaverStart, watch.configuration.screensaverStart),
+            ("Screen saver stop", .screensaverStop, watch.configuration.screensaverStop)
+        ]))
+        menu.addItem(.separator())
+        menu.addItem(item("Turn Enabled Radios On Now", action: #selector(turnRadiosOn)))
+        menu.addItem(item("Turn Enabled Radios Off Now", action: #selector(turnRadiosOff)))
+        menu.addItem(.separator())
+        menu.addItem(item("Help…", action: #selector(showHelp)))
+        menu.addItem(item("Quit Radio Watch", action: #selector(quit)))
+        statusItem.menu = menu
+    }
+
+    private func item(_ title: String, action: Selector) -> NSMenuItem {
+        let menuItem = NSMenuItem(title: title, action: action, keyEquivalent: "")
+        menuItem.target = self
+        return menuItem
+    }
+
+    private func submenu(
+        _ title: String,
+        settings: [(String, RuntimeSetting, Bool)]
+    ) -> NSMenuItem {
+        let parent = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+        let submenu = NSMenu(title: title)
+        for (label, setting, enabled) in settings {
+            let menuItem = item(label, action: #selector(toggleSetting(_:)))
+            menuItem.representedObject = setting.rawValue
+            menuItem.state = enabled ? .on : .off
+            submenu.addItem(menuItem)
+        }
+        parent.submenu = submenu
+        return parent
+    }
+
+    @objc private func toggleMonitoring() {
+        if watch.isPaused { watch.resume() } else { watch.pause() }
+        rebuildMenu()
+    }
+
+    @objc private func restartMonitoring() {
+        watch.restart()
+        rebuildMenu()
+    }
+
+    @objc private func toggleSetting(_ sender: NSMenuItem) {
+        guard let rawValue = sender.representedObject as? String,
+              let setting = RuntimeSetting(rawValue: rawValue)
+        else { return }
+        watch.set(setting, enabled: sender.state != .on)
+        rebuildMenu()
+    }
+
+    @objc private func changeWiFiDevice() {
+        let alert = NSAlert()
+        alert.messageText = "Wi-Fi interface"
+        alert.informativeText = "Enter the network interface used by networksetup, such as en0 or en1."
+        let field = NSTextField(string: watch.configuration.wifiDevice)
+        field.frame = NSRect(x: 0, y: 0, width: 240, height: 24)
+        alert.accessoryView = field
+        alert.addButton(withTitle: "Save")
+        alert.addButton(withTitle: "Cancel")
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        let device = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !device.isEmpty else { return }
+        watch.setWiFiDevice(device)
+        rebuildMenu()
+    }
+
+    @objc private func turnRadiosOn() {
+        watch.setRadios(on: true)
+    }
+
+    @objc private func turnRadiosOff() {
+        watch.setRadios(on: false)
+    }
+
+    @objc private func showHelp() {
+        let alert = NSAlert()
+        alert.messageText = "Radio Watch Help"
+        alert.informativeText = Configuration.usage()
+        alert.addButton(withTitle: "Close")
+        alert.runModal()
+    }
+
+    @objc private func quit() {
+        NSApplication.shared.terminate(nil)
     }
 }
 
 @main
+@MainActor
 struct pgRadioWatch {
     static func main() {
         // Parse once so every one-shot and monitor mode uses the same configuration.
-        var arguments = Arguments()
+        var arguments = Arguments(configuration: Configuration.loadSaved())
         do {
             try arguments.parse(Array(CommandLine.arguments.dropFirst()))
         } catch {
@@ -291,7 +546,14 @@ struct pgRadioWatch {
         case .status:
             controller.printStatus()
         case .run:
-            RadioWatch(configuration: arguments.configuration).start()
+            let application = NSApplication.shared
+            application.setActivationPolicy(.accessory)
+            let watch = RadioWatch(configuration: arguments.configuration)
+            let statusMenu = StatusMenuController(watch: watch)
+            watch.start()
+            withExtendedLifetime(statusMenu) {
+                application.run()
+            }
         }
     }
 }

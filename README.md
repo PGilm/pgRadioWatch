@@ -29,7 +29,9 @@ The standalone executable is `pgRadioWatch` in the project root after copying.
 ./pgRadioWatch
 ```
 
-Stop with Control-C. Useful options:
+When started in monitor mode, pgRadioWatch adds an antenna icon to the menu bar. Use it to pause, resume, or restart monitoring; toggle Wi-Fi, Bluetooth, and each event independently; change the Wi-Fi interface; or turn enabled radios on or off immediately. The icon shows “Radio Watch” on hover. **Help…** displays command-line usage, and **Quit Radio Watch** stops the app for the current login; a LaunchAgent with `RunAtLoad` starts it again at the next login. Menu changes are saved under `~/Library/Application Support/pgRadioWatch/settings.json` and load again at the next start. Stop a manually launched copy with Control-C.
+
+Useful command-line options:
 
 ```sh
 ./pgRadioWatch --status
@@ -55,7 +57,38 @@ By default both radios and all events are controlled. Sleep/display notification
 
 ## Login item / launchd
 
-For automatic startup, create a launch agent that runs the built executable and store it outside the repository, for example in `~/Library/LaunchAgents/com.example.pgradiowatch.plist`. Review the executable path and permissions before enabling it. macOS privacy prompts may be required.
+For automatic startup at login, save a file as `~/Library/LaunchAgents/com.example.pgradiowatch.plist`. Replace `/Users/yourname/bin/pgRadioWatch` with the absolute path to your executable. Any command-line options can be added as more strings after the executable in `ProgramArguments`.
+
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.example.pgradiowatch</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>/Users/yourname/bin/pgRadioWatch</string>
+        ' <string>--no-wifi-on</string>
+    </array>
+    <key>RunAtLoad</key>
+    <true/>
+    <key>KeepAlive</key>
+    <dict>
+        <key>SuccessfulExit</key>
+        <false/>
+    </dict>
+</dict>
+</plist>
+```
+
+Load it for the current login with:
+
+```sh
+launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.example.pgradiowatch.plist
+```
+
+This restarts the agent after an unsuccessful exit, while a normal **Quit Radio Watch** exit stays stopped until the next login. The menu bar controls remain available while the agent runs. macOS privacy prompts may be required.
 
 ## Tests
 
