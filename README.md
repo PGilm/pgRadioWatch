@@ -65,7 +65,7 @@ For automatic startup at login, save a file as `~/Library/LaunchAgents/com.examp
 <plist version="1.0">
 <dict>
     <key>Label</key>
-    <string>com.example.pgradiowatch</string>
+    <string>com.users.pgradiowatch</string>
     <key>ProgramArguments</key>
     <array>
         <string>/Users/yourname/bin/pgRadioWatch</string>
@@ -85,7 +85,7 @@ For automatic startup at login, save a file as `~/Library/LaunchAgents/com.examp
 Load it for the current login with:
 
 ```sh
-launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.example.pgradiowatch.plist
+launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.user.pgradiowatch.plist
 ```
 
 The service name used by `launchctl` is the value of `Label` in the plist. Check whether it is running with `launchctl print gui/$(id -u)/com.example.pgradiowatch`; if it is already loaded, restart it with `launchctl kickstart -k gui/$(id -u)/com.example.pgradiowatch` instead of bootstrapping it again.
