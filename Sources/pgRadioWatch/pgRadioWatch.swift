@@ -271,12 +271,22 @@ final class RadioWatch {
 
     func set(_ setting: RuntimeSetting, enabled: Bool) {
         switch setting {
-        case .wifi: configuration.wifi = enabled
-        case .bluetooth: configuration.bluetooth = enabled
+        case .wifi:
+            configuration.wifi = enabled
+            configuration.wifiOff = enabled
+            configuration.wifiOn = enabled
+        case .bluetooth:
+            configuration.bluetooth = enabled
+            configuration.bluetoothOff = enabled
+            configuration.bluetoothOn = enabled
         case .wifiOff: configuration.wifiOff = enabled
-        case .wifiOn: configuration.wifiOn = enabled
+        case .wifiOn:
+            configuration.wifiOn = enabled
+            if enabled { configuration.wifi = true }
         case .bluetoothOff: configuration.bluetoothOff = enabled
-        case .bluetoothOn: configuration.bluetoothOn = enabled
+        case .bluetoothOn:
+            configuration.bluetoothOn = enabled
+            if enabled { configuration.bluetooth = true }
         case .systemSleep: configuration.systemSleep = enabled
         case .systemWake: configuration.systemWake = enabled
         case .displaySleep: configuration.displaySleep = enabled

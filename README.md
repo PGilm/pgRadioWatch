@@ -29,7 +29,7 @@ The standalone executable is `pgRadioWatch` in the project root after copying.
 ./pgRadioWatch
 ```
 
-When started in monitor mode, pgRadioWatch adds an antenna icon to the menu bar. Use it to pause, resume, or restart monitoring; toggle Wi-Fi, Bluetooth, and each event independently; change the Wi-Fi interface; or turn enabled radios on or off immediately. The icon shows “Radio Watch” on hover. **Help…** displays command-line usage, and **Quit Radio Watch** stops the app for the current login; a LaunchAgent with `RunAtLoad` starts it again at the next login. Menu changes are saved under `~/Library/Application Support/pgRadioWatch/settings.json` and load again at the next start. Stop a manually launched copy with Control-C.
+When started in monitor mode, pgRadioWatch adds an antenna icon to the menu bar. Use it to pause, resume, or restart monitoring; manage Wi-Fi or Bluetooth and their event triggers; change the Wi-Fi interface; or turn enabled radios on or off immediately. Turning radio management off disables both of its automatic event directions; turning it back on enables both. Checking a radio’s “Turn on on events” option also enables management for that radio. The icon shows “Radio Watch” on hover. **Help…** displays command-line usage, and **Quit Radio Watch** stops the app for the current login; a LaunchAgent with `RunAtLoad` starts it again at the next login. Menu changes are saved under `~/Library/Application Support/pgRadioWatch/settings.json` and load again at the next start. Stop a manually launched copy with Control-C.
 
 Useful command-line options:
 
@@ -69,7 +69,7 @@ For automatic startup at login, save a file as `~/Library/LaunchAgents/com.examp
     <key>ProgramArguments</key>
     <array>
         <string>/Users/yourname/bin/pgRadioWatch</string>
-        ' <string>--no-wifi-on</string>
+        <string>--no-wifi-on</string>
     </array>
     <key>RunAtLoad</key>
     <true/>
@@ -87,6 +87,8 @@ Load it for the current login with:
 ```sh
 launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.example.pgradiowatch.plist
 ```
+
+The service name used by `launchctl` is the value of `Label` in the plist. Check whether it is running with `launchctl print gui/$(id -u)/com.example.pgradiowatch`; if it is already loaded, restart it with `launchctl kickstart -k gui/$(id -u)/com.example.pgradiowatch` instead of bootstrapping it again.
 
 This restarts the agent after an unsuccessful exit, while a normal **Quit Radio Watch** exit stays stopped until the next login. The menu bar controls remain available while the agent runs. macOS privacy prompts may be required.
 
